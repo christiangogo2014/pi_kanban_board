@@ -105,3 +105,10 @@ body { background: var(--bs-body-bg); }
 
 /* Trello-style inline task composer */
 .task-composer textarea { resize: vertical; }
+
+/* Bulk-selection mode: highlight picked cards */
+.session-card.card-selected {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--bs-primary) 8%, var(--bs-body-bg));
+}

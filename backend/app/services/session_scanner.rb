@@ -2,9 +2,15 @@
 # auto-create boards per project directory and place new sessions in the
 # first column (Grounding).
 class SessionScanner
+  # Shared sessions root (pi's ~/.pi/agent/sessions mount). The controller's
+  # physical session relocation must agree with the scanner on this path.
+  def self.root
+    Pathname.new(ENV.fetch("SESSIONS_ROOT", "/sessions"))
+  end
+
   attr_reader :root
 
-  def initialize(root = ENV.fetch("SESSIONS_ROOT", "/sessions"))
+  def initialize(root = self.class.root)
     @root = Pathname.new(root)
   end
 
@@ -52,11 +58,21 @@ class SessionScanner
                     created_at_session: result.created_at_session,
                     updated_at_session: result.updated_at_session)
 
-    # New sessions land in the first column unless the user moved them already.
+    # Card placement is user-owned, but the session file's project dir owns the
+    # session: if the file itself moved to another project dir (by pi or by the
+    # board's cross-board move), the card follows it to that board's first
+    # column. Column and position within a board are never touched here.
     board = Board.find_by!(project_dir: project_dir)
-    card = CardState.find_or_create_by!(board: board, pi_id: result.pi_id) do |cs|
-      cs.column = board.first_column
-      cs.position = (board.first_column&.card_states&.maximum(:position) || -1) + 1
+    card = CardState.find_by(pi_id: result.pi_id)
+    if card
+      if card.board != board
+        card.update!(board: board, column: board.first_column,
+                     position: (board.first_column&.card_states&.maximum(:position) || -1) + 1)
+      end
+    else
+      card = CardState.create!(board: board, pi_id: result.pi_id,
+                               column: board.first_column,
+                               position: (board.first_column&.card_states&.maximum(:position) || -1) + 1)
     end
 
     { session: session, card_state: card }

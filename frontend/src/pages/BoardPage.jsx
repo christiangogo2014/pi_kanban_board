@@ -7,6 +7,7 @@ import { subscribeToBoard } from '../cable.js'
 import { CenteredSpinner } from './BoardsIndex.jsx'
 import SessionCard from '../components/SessionCard.jsx'
 import SessionModal from '../components/SessionModal.jsx'
+import MoveCardModal from '../components/MoveCardModal.jsx'
 
 export { fmtDate } from '../fmt.js'
 
@@ -16,6 +17,9 @@ export default function BoardPage() {
   const [error, setError] = useState(null)
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState(null)
+  const [selectionMode, setSelectionMode] = useState(false)
+  const [checkedIds, setCheckedIds] = useState(() => new Set())
+  const [moveTarget, setMoveTarget] = useState(null)
   const debounceRef = useRef()
 
   const load = useCallback((q) => {
@@ -39,6 +43,30 @@ export default function BoardPage() {
   }, [query, load])
 
   const columns = board?.columns || []
+  const allCards = columns.flatMap((c) => c.cards)
+
+  // Bulk selection helpers -----------------------------------------------------
+  const toggleSelect = (piId, on) => {
+    setCheckedIds((prev) => {
+      const next = new Set(prev)
+      if (on) next.add(piId); else next.delete(piId)
+      return next
+    })
+  }
+  const allChecked = allCards.length > 0 && allCards.every((c) => checkedIds.has(c.pi_id))
+  const toggleSelectAll = (on) => {
+    setCheckedIds(on ? new Set(allCards.map((c) => c.pi_id)) : new Set())
+  }
+  const checkedCards = allCards.filter((c) => checkedIds.has(c.pi_id))
+  const exitSelectionMode = () => { setSelectionMode(false); setCheckedIds(new Set()) }
+
+  // ESC exits selection mode and returns to the normal review view.
+  useEffect(() => {
+    if (!selectionMode) return
+    const onKey = (e) => { if (e.key === 'Escape') exitSelectionMode() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [selectionMode])
 
   const onDragEnd = useCallback(async (result) => {
     const { destination, draggableId, type } = result
@@ -100,6 +128,11 @@ export default function BoardPage() {
     await api.deleteTask(taskId)
     load(query)
   }
+  const moveToBoard = (card) => setMoveTarget({ cards: [card], sourceBoardId: id })
+  const moveCheckedToBoard = () => {
+    if (!checkedCards.length) return
+    setMoveTarget({ cards: checkedCards, sourceBoardId: id })
+  }
 
   if (error) return <div className="alert alert-danger m-4">{error}</div>
   if (!board) return <CenteredSpinner />
@@ -116,6 +149,11 @@ export default function BoardPage() {
           <span className="text-body-secondary small">{board.short_path}</span>
         </div>
 
+        <button className={`btn btn-sm ${selectionMode ? 'btn-primary' : 'btn-outline-secondary'}`}
+                title={selectionMode ? 'Exit selection mode' : 'Select cards for bulk actions'}
+                onClick={() => (selectionMode ? exitSelectionMode() : setSelectionMode(true))}>
+          <i className="bi bi-ui-checks" />
+        </button>
         <div className="input-group input-group-sm" style={{ width: 240 }}>
           <span className="input-group-text bg-transparent"><i className="bi bi-search" /></span>
           <input className="form-control" placeholder="Search sessions…" value={query}
@@ -149,6 +187,27 @@ export default function BoardPage() {
         </button>
       </div>
 
+      {selectionMode && (
+        <div className="d-flex align-items-center gap-3 px-3 py-2 border-bottom bg-body-tertiary">
+          <div className="form-check mb-0">
+            <input className="form-check-input" type="checkbox" id="select-all"
+                   checked={allChecked} onChange={(e) => toggleSelectAll(e.target.checked)} />
+            <label className="form-check-label" htmlFor="select-all">Select all</label>
+          </div>
+          <span className="text-body-secondary small">
+            {checkedIds.size} of {allCards.length} selected
+          </span>
+          <button className="btn btn-sm btn-primary" disabled={!checkedIds.size}
+                  onClick={moveCheckedToBoard}>
+            <i className="bi bi-box-arrow-in-right me-1" />
+            Move to…
+          </button>
+          <button className="btn btn-sm btn-outline-secondary" onClick={exitSelectionMode}>
+            Cancel
+          </button>
+        </div>
+      )}
+
       <DragDropContext onDragEnd={onDragEnd}>
         <Droppable droppableId="board-columns" direction="horizontal" type="COLUMN">
           {(dropProv) => (
@@ -162,10 +221,16 @@ export default function BoardPage() {
                         column={col}
                         index={idx}
                         dragHandleProps={prov.dragHandleProps}
-                        onCardClick={(s) => s.kind !== 'manual' && setSelected(s)}
+                        onCardClick={(s) => selectionMode
+                          ? toggleSelect(s.pi_id, !checkedIds.has(s.pi_id))
+                          : s.kind !== 'manual' && setSelected(s)}
+                        selectable={selectionMode}
+                        selected={checkedIds}
+                        onToggleSelect={toggleSelect}
                         onEditTask={editTask}
                         onDeleteTask={deleteTask}
                         onAddTask={addTask}
+                        onMoveToBoard={moveToBoard}
                         reload={() => load(query)}
                       />
                     </div>
@@ -180,6 +245,11 @@ export default function BoardPage() {
       </DragDropContext>
 
       <SessionModal session={selected} boardId={id} onClose={() => setSelected(null)} />
+      {moveTarget && (
+        <MoveCardModal cards={moveTarget.cards} sourceBoardId={moveTarget.sourceBoardId}
+                       onClose={() => setMoveTarget(null)}
+                       onMoved={() => { setMoveTarget(null); exitSelectionMode(); load(query) }} />
+      )}
     </>
   )
 }
@@ -197,7 +267,7 @@ function applyMove(board, piId, columnId, index) {
   return { ...board, columns }
 }
 
-function KanbanColumn({ board, column, index, dragHandleProps, onCardClick, onEditTask, onDeleteTask, onAddTask, reload }) {
+function KanbanColumn({ board, column, index, dragHandleProps, onCardClick, onEditTask, onDeleteTask, onAddTask, onMoveToBoard, selectable, selected, onToggleSelect, reload }) {
   return (
     <div className="kanban-column">
       <div className="d-flex align-items-center justify-content-between px-2 pb-1"
@@ -222,8 +292,16 @@ function KanbanColumn({ board, column, index, dragHandleProps, onCardClick, onEd
               <Draggable draggableId={s.pi_id} index={i} key={s.pi_id}>
                 {(prov) => (
                   <div ref={prov.innerRef} {...prov.draggableProps} {...prov.dragHandleProps}
-                       onClick={() => onCardClick(s)}>
-                    <SessionCard session={s} onEdit={onEditTask} onDelete={() => onDeleteTask(s.pi_id)} />
+                       onClick={(e) => {
+                         if (selectable && e.target.closest('input[type=checkbox]')) return
+                         // In selection mode a click ONLY selects the card;
+                         // the session modal is not opened.
+                         onCardClick(s)
+                       }}>
+                    <SessionCard session={s} onEdit={onEditTask} onDelete={() => onDeleteTask(s.pi_id)}
+                                 onMoveToBoard={onMoveToBoard}
+                                 selectable={selectable} selected={selected?.has(s.pi_id)}
+                                 onToggleSelect={onToggleSelect} />
                   </div>
                 )}
               </Draggable>

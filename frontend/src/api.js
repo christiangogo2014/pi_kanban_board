@@ -34,10 +34,13 @@ export const api = {
   reorderColumn: (boardId, columnId, position) =>
     request(`/api/boards/${boardId}/columns/${columnId}/reorder`, { method: 'PATCH', body: JSON.stringify({ position }) }),
 
-  moveCard: (boardId, piId, columnId, position) =>
+  moveCard: (boardId, piId, columnId, position, targetBoardId) =>
     request(`/api/boards/${boardId}/sessions/${piId}/move`, {
       method: 'PATCH',
-      body: JSON.stringify({ column_id: columnId, position }),
+      body: JSON.stringify({
+        column_id: columnId, position,
+        ...(targetBoardId ? { target_board_id: targetBoardId } : {}),
+      }),
     }),
 
   // Manual task cards (no pi session behind them)
