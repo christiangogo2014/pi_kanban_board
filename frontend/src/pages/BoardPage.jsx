@@ -53,9 +53,13 @@ export default function BoardPage() {
       return next
     })
   }
-  const allChecked = allCards.length > 0 && allCards.every((c) => checkedIds.has(c.pi_id))
-  const toggleSelectAll = (on) => {
-    setCheckedIds(on ? new Set(allCards.map((c) => c.pi_id)) : new Set())
+  // Per-column "select all": select/deselect every card of one column.
+  const toggleSelectMany = (ids, on) => {
+    setCheckedIds((prev) => {
+      const next = new Set(prev)
+      ids.forEach((id) => (on ? next.add(id) : next.delete(id)))
+      return next
+    })
   }
   const checkedCards = allCards.filter((c) => checkedIds.has(c.pi_id))
   const exitSelectionMode = () => { setSelectionMode(false); setCheckedIds(new Set()) }
@@ -189,11 +193,6 @@ export default function BoardPage() {
 
       {selectionMode && (
         <div className="d-flex align-items-center gap-3 px-3 py-2 border-bottom bg-body-tertiary">
-          <div className="form-check mb-0">
-            <input className="form-check-input" type="checkbox" id="select-all"
-                   checked={allChecked} onChange={(e) => toggleSelectAll(e.target.checked)} />
-            <label className="form-check-label" htmlFor="select-all">Select all</label>
-          </div>
           <span className="text-body-secondary small">
             {checkedIds.size} of {allCards.length} selected
           </span>
@@ -227,6 +226,7 @@ export default function BoardPage() {
                         selectable={selectionMode}
                         selected={checkedIds}
                         onToggleSelect={toggleSelect}
+                        onToggleSelectMany={toggleSelectMany}
                         onEditTask={editTask}
                         onDeleteTask={deleteTask}
                         onAddTask={addTask}
@@ -267,13 +267,24 @@ function applyMove(board, piId, columnId, index) {
   return { ...board, columns }
 }
 
-function KanbanColumn({ board, column, index, dragHandleProps, onCardClick, onEditTask, onDeleteTask, onAddTask, onMoveToBoard, selectable, selected, onToggleSelect, reload }) {
+function KanbanColumn({ board, column, index, dragHandleProps, onCardClick, onEditTask, onDeleteTask, onAddTask, onMoveToBoard, selectable, selected, onToggleSelect, onToggleSelectMany, reload }) {
+  // "Select all" lives per column: toggling selects/deselects every card in
+  // this column only.
+  const columnIds = column.cards.map((c) => c.pi_id)
+  const allSelected = selectable && columnIds.length > 0 && columnIds.every((id) => selected.has(id))
   return (
     <div className="kanban-column">
       <div className="d-flex align-items-center justify-content-between px-2 pb-1"
            {...(dragHandleProps || {})}>
-        <span className="fw-semibold small">
-          <i className="bi bi-grip-vertical me-1 text-body-tertiary" style={{ cursor: 'grab' }} />
+        <span className="fw-semibold small d-flex align-items-center gap-1">
+          {selectable && (
+            <input type="checkbox" className="form-check-input mt-0"
+                   title={allSelected ? 'Unselect column' : 'Select all in column'}
+                   checked={allSelected}
+                   onClick={(e) => e.stopPropagation()}
+                   onChange={(e) => onToggleSelectMany(columnIds, e.target.checked)} />
+          )}
+          <i className="bi bi-grip-vertical text-body-tertiary" style={{ cursor: 'grab' }} />
           {column.title}
         </span>
         <div className="d-flex align-items-center gap-2">
