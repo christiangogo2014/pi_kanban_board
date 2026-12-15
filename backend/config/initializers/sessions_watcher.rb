@@ -1,4 +1,5 @@
-# Boot-time full scan, then start the background watcher.
+# Boot-time full scan, then start the demand-gated background watcher
+# (it parks until a board is opened over ActionCable).
 # Runs after initialization so models and Turbo are ready.
 Rails.application.config.after_initialize do
   # Skip in tests: specs use their own tmp session roots, and a boot-time scan
@@ -9,7 +10,7 @@ Rails.application.config.after_initialize do
 
   begin
     SessionScanner.new.full_scan
-    SessionsWatcher.new.start
+    SessionsWatcher.instance.start
   rescue StandardError => e
     Rails.logger.warn("[SessionsWatcher] failed to start: #{e.class}: #{e.message}")
   end

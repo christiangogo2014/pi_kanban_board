@@ -35,8 +35,8 @@ Features:
 - **Drag & drop** with persistence across restarts, plus per-column ordering.
 - **Sort** each board by `created_at` or `updated_at` (asc/desc), persisted.
 - **Search** across session names and first-prompt previews.
-- **Live updates** — new sessions appear on the board within seconds
-  (polling file watcher, needed for Docker mounts; no refresh needed).
+- **Live updates** — new sessions appear on the board within seconds while a
+  board is open (demand-based file scanning; no refresh needed).
 - **Card annotations** (click a card):
   - a **description** per session — the conclusion you want to remember,
   - **comments** on a timeline, editable,
@@ -58,9 +58,13 @@ frontend/   React 19 + Vite + Bootstrap 5 SPA (react-bootstrap, @hello-pangea/dn
 data/       SQLite database + uploaded attachments (volume)
 ```
 
-- The backend watches `SESSIONS_ROOT` with the `listen` gem in **polling
-  mode** (inotify events don't cross Docker mounts), parses session JSONL
-  incrementally, and notifies open boards over ActionCable.
+- The backend watches `SESSIONS_ROOT` **on demand**: a scanner thread parks
+  while no board is open (in-memory flag check, zero I/O) and, while boards
+  are open, runs one cheap glob+stat pass per `WATCHER_INTERVAL` (default 5s)
+  over the mounted tree, parses session JSONL incrementally, and notifies
+  open boards over ActionCable. No file-watcher gem — Docker Desktop mounts
+  don't emit inotify events, and a forced full-tree poll was a constant
+  CPU/IO drain. Opening a board reconciles everything missed while parked.
 - The SPA is built into the Rails `public/` dir by the Dockerfile; Rails
   serves it with a catch-all fallback for client-side routes.
 - Session metadata (name, preview, model, tokens, cost) comes from the JSONL
@@ -92,7 +96,9 @@ cd backend && bundle exec rspec
 ## Limitations
 
 - One user, no auth — don't expose it publicly.
-- Watcher latency is ~2s (polling); a missed update is fixed by "Rescan".
+- Watcher latency is ~5s while a board is open (`WATCHER_INTERVAL`); changes
+  made while no board is open are picked up on the next board open; a missed
+  update is fixed by "Rescan".
 - Conversation rendering truncates very long messages (6k chars) and tool
   arguments (200 chars) to keep the DOM sane.
 - Attachments are files you upload to the board — it does not extract

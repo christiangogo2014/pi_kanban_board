@@ -28,12 +28,20 @@ export default function BoardPage() {
 
   useEffect(() => { load() }, [load])
 
-  // Live updates via ActionCable
+  // Live updates via ActionCable — subscribe once per board; the current
+  // query goes through a ref so typing never resubscribes. Refresh events
+  // are debounced: a burst of broadcasts (or a runaway refresher) costs at
+  // most one request per 500 ms.
+  const queryRef = useRef(query)
+  queryRef.current = query
   const projectDir = board?.project_dir
   useEffect(() => {
     if (!projectDir) return
-    return subscribeToBoard(projectDir, () => load(query))
-  }, [projectDir, load, query])
+    return subscribeToBoard(projectDir, () => {
+      clearTimeout(debounceRef.current)
+      debounceRef.current = setTimeout(() => load(queryRef.current), 500)
+    })
+  }, [projectDir, load])
 
   // Debounced search
   useEffect(() => {
@@ -154,7 +162,7 @@ export default function BoardPage() {
         </div>
 
         <button className={`btn btn-sm ${selectionMode ? 'btn-primary' : 'btn-outline-secondary'}`}
-                title={selectionMode ? 'Exit selection mode' : 'Select cards for bulk actions'}
+                title={selectionMode ? 'Exit selection mode (ESC)' : 'Select cards for bulk actions (ESC to cancel)'}
                 onClick={() => (selectionMode ? exitSelectionMode() : setSelectionMode(true))}>
           <i className="bi bi-ui-checks" />
         </button>
@@ -201,7 +209,8 @@ export default function BoardPage() {
             <i className="bi bi-box-arrow-in-right me-1" />
             Move to…
           </button>
-          <button className="btn btn-sm btn-outline-secondary" onClick={exitSelectionMode}>
+          <button className="btn btn-sm btn-outline-secondary" onClick={exitSelectionMode}
+                  title="ESC to cancel">
             Cancel
           </button>
         </div>
